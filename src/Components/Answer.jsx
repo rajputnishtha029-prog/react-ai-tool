@@ -4,9 +4,9 @@ import { checkHeading, replaceHeadingStarts } from "../helper";
 const isCodeLine = (str) => {
   if (!str) return false;
   const trimmed = str.trim();
-  if (trimmed.startsWith("```")) return false;
   return (
     trimmed.startsWith("//") ||
+    trimmed.startsWith("```") ||
     /^(const|let|var|function|return|if|else|for|while|import|export|class)\b/.test(trimmed) ||
     /console\.log\(/.test(trimmed) ||
     /[{};]$/.test(trimmed)
@@ -17,23 +17,13 @@ const Answer = ({ ans, totalResult, index, isDark = true }) => {
   const [heading, setHeading] = useState(false);
   const [answer, setAnswer] = useState(ans);
   const [isCode, setIsCode] = useState(false);
-  const [isFence, setIsFence] = useState(false);
 
   useEffect(() => {
-    const trimmed = (ans || "").trim();
-    const fenceLine = trimmed.startsWith("```");
-    setIsFence(fenceLine);
-
-    const codeLine = !fenceLine && isCodeLine(ans);
-    setIsCode(codeLine);
-
-    const isHead = !fenceLine && !codeLine && checkHeading(ans);
+    const isHead = checkHeading(ans);
     setHeading(isHead);
-
-    setAnswer(isHead ? replaceHeadingStarts(ans) : ans);
+    setIsCode(isCodeLine(ans));
+    setAnswer(replaceHeadingStarts(ans));
   }, [ans]);
-
-  if (isFence) return null;
 
   const textClass = isDark ? "text-zinc-300" : "text-zinc-800";
   const headClass = isDark ? "text-white" : "text-zinc-950";
