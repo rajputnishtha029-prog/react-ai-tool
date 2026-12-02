@@ -1,265 +1,195 @@
-import { useEffect, useRef, useState } from 'react';
-import './App.css';
-import { URL } from './constant';
-import Answer from './Components/Answer';
+import { useState } from "react";
 
-function App() {
-  const [question, setQuestion] = useState("");
-  const [result, setResult] = useState([]);
+export default function App() {
+  const [prompt, setPrompt] = useState("");
+  const [recentSearches, setRecentSearches] = useState([]);
+  const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "dark");
-  const [recentHistory, setRecentHistory] = useState(() => {
-    try {
-      const saved = localStorage.getItem("history");
-      const parsed = saved ? JSON.parse(saved) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
+  const [darkMode, setDarkMode] = useState(true);
 
-  const isDark = theme === "dark";
-  const scrollRef = useRef(null);
+  const handleAsk = async (textToAsk) => {
+    const query = (textToAsk ?? prompt).trim();
+    if (!query || loading) return;
 
-  useEffect(() => {
-    localStorage.setItem("theme", theme);
-  }, [theme]);
-
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTo({
-        top: scrollRef.current.scrollHeight,
-        behavior: "smooth",
-      });
-    }
-  }, [result, loading]);
-
-  const askQuestion = async (customQuestion) => {
-    const queryText = (typeof customQuestion === "string" ? customQuestion : question).trim();
-    if (!queryText || loading) return;
-
-    let history = [];
-    try {
-      const saved = localStorage.getItem("history");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) history = parsed;
-      }
-    } catch {
-      history = [];
-    }
-
-    history = [queryText, ...history];
-    localStorage.setItem("history", JSON.stringify(history));
-    setRecentHistory(history);
-
-    if (typeof customQuestion !== "string") {
-      setQuestion("");
-    }
     setLoading(true);
+    setMessages((prev) => [...prev, { role: "user", text: query }]);
+    if (!textToAsk) setPrompt("");
 
-    const payload = {
-      contents: [
-        {
-          parts: [{ text: queryText }],
-        },
-      ],
-    };
+    setRecentSearches((prev) => [query, ...prev]);
 
     try {
-      let response = await fetch(URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (response.status === 503) {
-        await new Promise((res) => setTimeout(res, 1000));
-        response = await fetch(URL, {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${import.meta.env.VITE_GEMINI_API_KEY}`,
+        {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: query }] }],
+          }),
+        }
+      );
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error?.message || "Request failed");
       }
 
-      response = await response.json();
-      const text = response?.candidates?.[0]?.content?.parts?.[0]?.text;
+      const reply =
+        data?.candidates?.[0]?.content?.parts?.[0]?.text || "No response";
 
-      if (!text) {
-        console.error("API error:", response?.error?.message || response);
-        return;
-      }
-
-      const lines = text
-        .replace(/(?<!https?:):(?=\s+\S)/g, ":\n")
-        .split(/\*\s*\*\*|\*\*|\n/)
-        .map((item) => item.trim())
-        .filter((item) => item !== "");
-
-      setResult((prev) => [
-        ...prev,
-        { type: 'q', text: queryText },
-        { type: 'a', text: lines },
-      ]);
+      setMessages((prev) => [...prev, { role: "assistant", text: reply }]);
     } catch (err) {
-      console.error("Request failed:", err);
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", text: `Error: ${err.message}` },
+      ]);
     } finally {
       setLoading(false);
     }
   };
 
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    handleAsk(prompt);
+  };
+
+  const handleClear = () => {
+    setRecentSearches([]);
+    setMessages([]);
+  };
+
+  const shellBg = darkMode
+    ? "bg-[#0d0d0f] text-zinc-100"
+    : "bg-slate-100 text-zinc-900";
+  const sidebarBg = darkMode
+    ? "bg-[#17171a] border-zinc-800"
+    : "bg-white border-zinc-300";
+  const itemBtn = darkMode
+    ? "bg-[#242429] hover:bg-[#2e2e35] text-zinc-100 border-zinc-700/60"
+    : "bg-slate-100 hover:bg-slate-200 text-zinc-900 border-zinc-300";
+  const actionBtn = darkMode
+    ? "bg-[#26262b] hover:bg-[#32323a] text-zinc-100 border-zinc-700"
+    : "bg-zinc-200 hover:bg-zinc-300 text-zinc-900 border-zinc-300";
+  const userBubble = darkMode
+    ? "bg-[#222226] text-zinc-100 border-zinc-700"
+    : "bg-zinc-200 text-zinc-950 border-zinc-300";
+  const assistantText = darkMode ? "text-zinc-100" : "text-zinc-900";
+  const inputBox = darkMode
+    ? "bg-[#1b1b1f] border-zinc-700 text-zinc-100 placeholder-zinc-400"
+    : "bg-white border-zinc-300 text-zinc-900 placeholder-zinc-500";
+
   return (
     <div
-      className={`grid grid-cols-5 h-screen text-center transition-colors duration-200 ${
-        isDark ? "bg-zinc-900 text-zinc-200" : "bg-[#fdf3d7] text-zinc-900"
-      }`}
+      className={`min-h-screen w-full ${shellBg} flex flex-col md:flex-row overflow-x-hidden`}
     >
-      {/* Left Sidebar */}
-      <div
-        className={`col-span-1 p-4 text-left flex flex-col justify-between ${
-          isDark ? "bg-zinc-800 text-zinc-200" : "bg-[#fce8e6] text-zinc-900"
-        }`}
+      {/* Mobile par upar horizontal strip, laptop par left sidebar */}
+      <aside
+        className={`w-full md:w-64 md:shrink-0 ${sidebarBg} border-b md:border-b-0 md:border-r p-3 md:p-4 flex flex-col`}
       >
-        <div>
-          <div className="flex items-center justify-between mb-4">
-            <h2 className={`text-lg font-semibold ${isDark ? "text-white" : "text-zinc-900"}`}>
-              Recent Search
-            </h2>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setTheme(isDark ? "light" : "dark")}
-                className={`text-xs px-2 py-1 rounded cursor-pointer border ${
-                  isDark
-                    ? "bg-zinc-700 border-zinc-600 text-zinc-100 hover:bg-zinc-600"
-                    : "bg-white/80 border-zinc-300 text-zinc-800 hover:bg-white"
-                }`}
-                title="Switch theme"
-              >
-                {isDark ? "Light" : "Dark"}
-              </button>
-              <button
-                onClick={() => {
-                  localStorage.removeItem("history");
-                  setRecentHistory([]);
-                }}
-                className={`text-xs px-2 py-1 rounded cursor-pointer ${
-                  isDark
-                    ? "bg-zinc-900 text-zinc-200 hover:bg-zinc-700"
-                    : "bg-zinc-800 text-white hover:bg-zinc-700"
-                }`}
-              >
-                Clear
-              </button>
-            </div>
-          </div>
-
-          <ul className="space-y-2 overflow-y-auto max-h-[80vh]">
-            {recentHistory &&
-              recentHistory.map((item, index) => (
-                <li
-                  key={`hist-${index}`}
-                  onClick={() => askQuestion(item)}
-                  className={`p-2 rounded-lg cursor-pointer truncate text-sm ${
-                    isDark
-                      ? "bg-zinc-700/60 hover:bg-zinc-700 text-zinc-200"
-                      : "bg-white/60 hover:bg-white text-zinc-800"
-                  }`}
-                  title={item}
-                >
-                  {item}
-                </li>
-              ))}
-          </ul>
-        </div>
-      </div>
-
-      {/* Main Chat Column */}
-      <div
-        className={`col-span-4 p-10 flex flex-col justify-between h-screen ${
-          isDark ? "bg-zinc-900" : "bg-[#fdf3d7]"
-        }`}
-      >
-        {/* Answer Container */}
-        <div
-          ref={scrollRef}
-          style={{ scrollbarWidth: "none" }}
-          className="container flex-1 overflow-y-auto [&::-webkit-scrollbar]:hidden pr-4 mb-4"
-        >
-          {result.length === 0 && !loading && (
-            <div className="h-full flex items-center justify-center">
-             <h1 className="text-4xl font-semibold leading-normal py-1 bg-gradient-to-r from-purple-500 via-pink-500 to-indigo-500 bg-clip-text text-transparent">
-  Hello User, Ask me Anything
-</h1>
-            </div>
-          )}
-
-          <div className={`text-left space-y-3 ${isDark ? "text-zinc-300" : "text-zinc-800"}`}>
-            {result &&
-              result.map((item, idx) => (
-                <div key={`msg-${idx}`}>
-                 {item.type === "q" ? (
-                      <div
-                        className={`font-semibold text-right px-5 py-3.5 rounded-tl-3xl rounded-br-3xl rounded-bl-3xl w-fit ml-auto shadow-sm ${
-                          isDark
-                            ? "bg-zinc-700 text-white border border-zinc-600"
-                            : "bg-[#f8d7da] text-zinc-900 border border-rose-300"
-                        }`}
-                      >
-                        {item.text}
-                      </div>
-                    ) : (
-                    <ul className="space-y-1">
-                      {item.text.map((line, lineIdx) => (
-                        <li className="text-left p-0.5" key={`line-${idx}-${lineIdx}`}>
-                         <Answer
-                          ans={line}
-                          totalResult={item.text.length}
-                          index={lineIdx}
-                          isDark={isDark}
-                        />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              ))}
-
-            {loading && (
-              <div className="flex justify-center py-6">
-                <div className="w-8 h-8 border-4 border-zinc-500/40 border-t-purple-500 rounded-full animate-spin"></div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Input Box */}
-        <div
-          className={`w-1/2 pr-5 m-auto p-1 rounded-4xl border flex h-16 items-center ${
-            isDark
-              ? "bg-zinc-800 text-white border-zinc-700"
-              : "bg-[#faebd0] text-zinc-900 border-zinc-300"
-          }`}
-        >
-          <input
-            type="text"
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && askQuestion()}
-            className="w-full h-full p-3 bg-transparent outline-none"
-            placeholder="Ask me anything"
-          />
-          <button
-            onClick={() => askQuestion()}
-            className={`cursor-pointer px-3 font-medium ${
-              isDark ? "text-zinc-200 hover:text-white" : "text-zinc-800 hover:text-black"
+        <div className="flex items-center justify-between gap-2 mb-2 md:mb-3">
+          <h2
+            className={`text-sm md:text-base font-bold whitespace-nowrap ${
+              darkMode ? "text-white" : "text-zinc-900"
             }`}
           >
-            Ask
-          </button>
+            Recent Search
+          </h2>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDarkMode((prev) => !prev)}
+              className={`text-xs font-medium px-2.5 py-1 rounded border ${actionBtn}`}
+            >
+              {darkMode ? "Light" : "Dark"}
+            </button>
+            <button
+              type="button"
+              onClick={handleClear}
+              className={`text-xs font-medium px-2.5 py-1 rounded border ${actionBtn}`}
+            >
+              Clear
+            </button>
+          </div>
         </div>
-      </div>
+
+        <div className="flex flex-row md:flex-col gap-2 overflow-x-auto md:overflow-x-visible md:overflow-y-auto pb-1 md:pb-0 md:max-h-[calc(100vh-90px)]">
+          {recentSearches.map((item, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => handleAsk(item)}
+              className={`shrink-0 md:shrink max-w-[160px] md:max-w-none w-auto md:w-full text-left px-3 py-1.5 md:py-2 rounded-md border text-xs md:text-sm truncate ${itemBtn}`}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+      </aside>
+
+      {/* Main Chat + Input */}
+      <main className="flex-1 min-w-0 w-full flex flex-col justify-between">
+        <div className="flex-1 w-full px-4 sm:px-6 md:px-10 pt-5 md:pt-8 pb-4 overflow-x-hidden">
+          {messages.length === 0 && !loading ? (
+            <div className="min-h-[45vh] md:min-h-[68vh] flex items-center justify-center text-center px-2">
+              <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold leading-tight bg-gradient-to-r from-purple-500 via-fuchsia-500 to-indigo-500 bg-clip-text text-transparent">
+                Hello User, Ask me Anything
+              </h1>
+            </div>
+          ) : (
+            <div className="w-full max-w-5xl mx-auto space-y-5">
+              {messages.map((msg, idx) =>
+                msg.role === "user" ? (
+                  <div key={idx} className="flex justify-end">
+                    <div
+                      className={`max-w-[85%] sm:max-w-md rounded-xl border px-4 py-2.5 text-sm sm:text-base font-medium break-words ${userBubble}`}
+                    >
+                      {msg.text}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    key={idx}
+                    className={`w-full text-sm sm:text-base leading-relaxed whitespace-pre-wrap break-words ${assistantText}`}
+                  >
+                    {msg.text}
+                  </div>
+                )
+              )}
+
+              {loading && (
+                <div className="flex justify-center py-3">
+                  <div className="h-6 w-6 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Mobile par full-width input bar, laptop par centered bar */}
+        <form
+          onSubmit={handleSubmit}
+          className={`sticky bottom-0 w-full px-3 sm:px-6 py-3 ${
+            darkMode ? "bg-[#0d0d0f]/95" : "bg-slate-100/95"
+          } backdrop-blur`}
+        >
+          <div className="w-full md:max-w-2xl mx-auto flex items-center gap-2">
+            <input
+              type="text"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="Ask me anything"
+              className={`flex-1 min-w-0 rounded-full border px-4 py-2.5 text-sm focus:outline-none focus:border-purple-500 ${inputBox}`}
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className={`shrink-0 rounded-full border px-4 sm:px-5 py-2.5 text-sm font-medium disabled:opacity-50 ${actionBtn}`}
+            >
+              {loading ? "..." : "Ask"}
+            </button>
+          </div>
+        </form>
+      </main>
     </div>
   );
 }
-
-export default App;
