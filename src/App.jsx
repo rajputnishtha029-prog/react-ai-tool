@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 function renderInlineFormatting(text, darkMode) {
-  // Splits **bold** and `inline code` cleanly
   const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
 
   return tokens.map((token, idx) => {
@@ -38,7 +37,6 @@ function renderInlineFormatting(text, darkMode) {
 }
 
 function FormattedMessage({ text, darkMode }) {
-  // Split fenced code blocks ```lang ... ```
   const parts = text.split(/(```[\s\S]*?```)/g);
 
   return (
@@ -129,7 +127,6 @@ export default function App() {
     const query = (textToAsk ?? prompt).trim();
     if (!query || loading) return;
 
-    // Clear input immediately when user sends a prompt
     if (!textToAsk) setPrompt("");
 
     setLoading(true);
@@ -137,20 +134,33 @@ export default function App() {
     setRecentSearches((prev) => [query, ...prev]);
 
     try {
-      const res = await fetch(
-        `[https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$](https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$){import.meta.env.VITE_GEMINI_API_KEY}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: query }] }],
-          }),
-        }
-      );
+      const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+      const endpoint =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" +
+        encodeURIComponent(apiKey || "");
 
-      const data = await res.json();
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: query }] }],
+        }),
+      });
+
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error(
+          `HTTP ${res.status}: ${rawText.slice(0, 120) || "Non-JSON response"}`
+        );
+      }
+
       if (!res.ok) {
-        throw new Error(data?.error?.message || "Request failed");
+        throw new Error(
+          data?.error?.message || `Request failed with status ${res.status}`
+        );
       }
 
       const reply =
