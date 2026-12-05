@@ -1,121 +1,5 @@
 import { useState } from "react";
 
-function renderInlineFormatting(text, darkMode) {
-  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-
-  return tokens.map((token, idx) => {
-    if (token.startsWith("**") && token.endsWith("**")) {
-      return (
-        <strong
-          key={idx}
-          className={`font-semibold ${
-            darkMode ? "text-white" : "text-zinc-950"
-          }`}
-        >
-          {token.slice(2, -2)}
-        </strong>
-      );
-    }
-
-    if (token.startsWith("`") && token.endsWith("`")) {
-      return (
-        <code
-          key={idx}
-          className={`px-1.5 py-0.5 rounded text-xs sm:text-sm font-mono ${
-            darkMode
-              ? "bg-zinc-800 text-amber-300 border border-zinc-700/70"
-              : "bg-zinc-200 text-amber-800 border border-zinc-300"
-          }`}
-        >
-          {token.slice(1, -1)}
-        </code>
-      );
-    }
-
-    return <span key={idx}>{token}</span>;
-  });
-}
-
-function FormattedMessage({ text, darkMode }) {
-  const parts = text.split(/(```[\s\S]*?```)/g);
-
-  return (
-    <div className="space-y-3">
-      {parts.map((part, idx) => {
-        if (!part.trim()) return null;
-
-        if (part.startsWith("```") && part.endsWith("```")) {
-          const inner = part.slice(3, -3);
-          const firstNewline = inner.indexOf("\n");
-          const codeContent =
-            firstNewline !== -1 ? inner.slice(firstNewline + 1) : inner;
-
-          return (
-            <div
-              key={idx}
-              className={`rounded-xl border-2 p-4 overflow-x-auto shadow-sm ${
-                darkMode
-                  ? "bg-[#1a1812] border-[#6b5b36] text-[#f3ecd8]"
-                  : "bg-amber-50/90 border-amber-300 text-zinc-900"
-              }`}
-            >
-              <pre className="text-xs sm:text-sm font-mono leading-relaxed whitespace-pre">
-                <code>{codeContent.trimEnd()}</code>
-              </pre>
-            </div>
-          );
-        }
-
-        return part.split("\n").map((line, lineIdx) => {
-          const trimmed = line.trim();
-
-          if (!trimmed || trimmed === "---" || trimmed === "***") {
-            return <div key={`${idx}-${lineIdx}`} className="h-1" />;
-          }
-
-          if (/^#{1,3}\s+/.test(trimmed)) {
-            const headingText = trimmed.replace(/^#{1,3}\s+/, "");
-            return (
-              <h3
-                key={`${idx}-${lineIdx}`}
-                className={`text-base sm:text-lg font-bold pt-1 ${
-                  darkMode ? "text-white" : "text-zinc-900"
-                }`}
-              >
-                {renderInlineFormatting(headingText, darkMode)}
-              </h3>
-            );
-          }
-
-          if (/^[-*]\s+/.test(trimmed)) {
-            const bulletText = trimmed.replace(/^[-*]\s+/, "");
-            return (
-              <div
-                key={`${idx}-${lineIdx}`}
-                className="flex items-start gap-2 pl-2"
-              >
-                <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-purple-400 shrink-0" />
-                <p className="text-sm sm:text-base leading-relaxed break-words">
-                  {renderInlineFormatting(bulletText, darkMode)}
-                </p>
-              </div>
-            );
-          }
-
-          return (
-            <p
-              key={`${idx}-${lineIdx}`}
-              className="text-sm sm:text-base leading-relaxed break-words"
-            >
-              {renderInlineFormatting(line, darkMode)}
-            </p>
-          );
-        });
-      })}
-    </div>
-  );
-}
-
 export default function App() {
   const [prompt, setPrompt] = useState("");
   const [recentSearches, setRecentSearches] = useState([]);
@@ -127,40 +11,27 @@ export default function App() {
     const query = (textToAsk ?? prompt).trim();
     if (!query || loading) return;
 
-    if (!textToAsk) setPrompt("");
-
     setLoading(true);
     setMessages((prev) => [...prev, { role: "user", text: query }]);
+    if (!textToAsk) setPrompt("");
+
     setRecentSearches((prev) => [query, ...prev]);
 
     try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-      const endpoint =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" +
-        encodeURIComponent(apiKey || "");
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${import.meta.env.VITE_GEMINI_API_KEY}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: query }] }],
+          }),
+        }
+      );
 
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: query }] }],
-        }),
-      });
-
-      const rawText = await res.text();
-      let data = {};
-      try {
-        data = rawText ? JSON.parse(rawText) : {};
-      } catch {
-        throw new Error(
-          `HTTP ${res.status}: ${rawText.slice(0, 120) || "Non-JSON response"}`
-        );
-      }
-
+      const data = await res.json();
       if (!res.ok) {
-        throw new Error(
-          data?.error?.message || `Request failed with status ${res.status}`
-        );
+        throw new Error(data?.error?.message || "Request failed");
       }
 
       const reply =
@@ -276,8 +147,11 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <div key={idx} className={`w-full ${assistantText}`}>
-                    <FormattedMessage text={msg.text} darkMode={darkMode} />
+                  <div
+                    key={idx}
+                    className={`w-full text-sm sm:text-base leading-relaxed whitespace-pre-wrap break-words ${assistantText}`}
+                  >
+                    {msg.text}
                   </div>
                 )
               )}
